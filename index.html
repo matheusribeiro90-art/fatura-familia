@@ -393,9 +393,11 @@
             const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthStr());
             const [includeCardInCalc, setIncludeCardInCalc] = useState(true);
             const [selectedLoanIds, setSelectedLoanIds] = useState([]);
+            const [isZeroedModalOpen, setIsZeroedModalOpen] = useState(false);
             
-            const monthSummaries = useMemo(() => {
-                if(!member) return []; const monthsData = {};
+            const { activeMonthSummaries, zeroedMonthSummaries } = useMemo(() => {
+                if(!member) return { activeMonthSummaries: [], zeroedMonthSummaries: [] };
+                const monthsData = {};
                 (group.transactions || []).forEach(tx => {
                     const txMonth = getTxMonth(tx); if (!txMonth) return;
                     if (tx.assignedTo === memberId || (tx.splits && tx.splits.some(s => s.memberId === memberId))) {
@@ -406,7 +408,19 @@
                 });
                 (group.payments || []).forEach(p => { if (p.memberId === memberId && monthsData[p.month]) monthsData[p.month].paid += parseFloat(p.amount || 0); });
                 const currObj = parseMonthStr(getCurrentMonthStr());
-                return Object.keys(monthsData).map(month => ({ month, rest: monthsData[month].total - monthsData[month].paid, dateObj: parseMonthStr(month) })).filter(m => !(m.dateObj < currObj && m.rest <= 0.05)).sort((a,b) => a.dateObj - b.dateObj);
+                const allList = Object.keys(monthsData)
+                    .map(month => ({
+                        month,
+                        total: monthsData[month].total,
+                        paid: monthsData[month].paid,
+                        rest: monthsData[month].total - monthsData[month].paid,
+                        dateObj: parseMonthStr(month)
+                    }))
+                    .sort((a,b) => a.dateObj - b.dateObj);
+
+                const activeList = allList.filter(m => !(m.dateObj < currObj && m.rest <= 0.05));
+                const zeroedList = allList.filter(m => (m.dateObj < currObj && m.rest <= 0.05)).reverse();
+                return { activeMonthSummaries: activeList, zeroedMonthSummaries: zeroedList };
             }, [group.transactions, group.payments, memberId]);
             
             const monthTxs = useMemo(() => {
@@ -415,7 +429,10 @@
             
             const memberCardTxs = useMemo(() => monthTxs.filter(tx => tx.bank !== 'Empréstimo' && tx.type !== 'loan'), [monthTxs]);
             
-            // Identifica individualmente quais empréstimos já foram pagos
+            const memberCardPayments = useMemo(() => {
+                return (group.payments || []).filter(p => p.memberId === memberId && p.month === selectedMonth && p.type !== 'emprestimo');
+            }, [group.payments, memberId, selectedMonth]);
+
             const memberLoanPayments = useMemo(() => {
                 return (group.payments || []).filter(p => p.memberId === memberId && p.month === selectedMonth && p.type === 'emprestimo');
             }, [group.payments, memberId, selectedMonth]);
@@ -448,10 +465,10 @@
             const cardTotal = memberCardTxs.reduce((acc, tx) => acc + tx.displayAmount, 0);
             const loanTotal = memberLoanTxs.reduce((acc, tx) => acc + tx.displayAmount, 0);
             
-            const myPaidCard = (group.payments || []).filter(p => p.memberId === memberId && p.month === selectedMonth && p.type !== 'emprestimo').reduce((a,c)=>a+parseFloat(c.amount||0),0);
+            const myPaidCard = memberCardPayments.reduce((a,c)=>a+parseFloat(c.amount||0),0);
             const myPaidLoan = memberLoanPayments.reduce((a,c)=>a+parseFloat(c.amount||0),0);
             
-            const cardRest = cardTotal - myPaidCard;
+            const cardRest = Math.max(0, cardTotal - myPaidCard);
             const loanRest = Math.max(0, loanTotal - myPaidLoan);
 
             const isClosed = group.invoiceStatuses?.[selectedMonth] || false;
@@ -484,7 +501,18 @@
                                     <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Mês de Referência: {selectedMonth}</p>
                                 </div>
                             </div>
-                            <button onClick={onLogout} className="text-gray-400 hover:text-white bg-white/10 p-2 rounded-xl"><i data-lucide="log-out" className="w-4 h-4"></i></button>
+                            <div className="flex items-center gap-1.5">
+                                {zeroedMonthSummaries.length > 0 && (
+                                    <button
+                                        onClick={() => setIsZeroedModalOpen(true)}
+                                        className="bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 px-2.5 py-2 rounded-xl text-[10px] font-black uppercase flex items-center gap-1"
+                                        title="Consultar faturas antigas já pagas"
+                                    >
+                                        <i data-lucide="archive" className="w-3.5 h-3.5"></i> Zeradas ({zeroedMonthSummaries.length})
+                                    </button>
+                                )}
+                                <button onClick={onLogout} className="text-gray-400 hover:text-white bg-white/10 p-2 rounded-xl"><i data-lucide="log-out" className="w-4 h-4"></i></button>
+                            </div>
                         </div>
 
                         <div className={`mb-3 p-2.5 rounded-xl flex items-center justify-between gap-2 text-[10px] font-bold border ${isClosed ? 'bg-red-500/15 text-red-300 border-red-500/30' : 'bg-green-500/15 text-green-300 border-green-500/30'}`}>
@@ -498,20 +526,34 @@
                         <div className="mb-2">
                             <div 
                                 onClick={() => setIncludeCardInCalc(!includeCardInCalc)}
-                                className={`p-3 rounded-2xl border transition-all cursor-pointer flex justify-between items-center ${includeCardInCalc ? 'bg-indigo-950/80 border-indigo-500/60 shadow-md' : 'bg-gray-800/40 border-gray-800 opacity-60'}`}
+                                className={`p-3 rounded-2xl border transition-all cursor-pointer ${includeCardInCalc ? 'bg-indigo-950/80 border-indigo-500/60 shadow-md' : 'bg-gray-800/40 border-gray-800 opacity-60'}`}
                             >
-                                <div className="flex items-center gap-3">
-                                    <div className={`w-6 h-6 rounded-lg flex items-center justify-center border transition-colors shrink-0 ${includeCardInCalc ? 'bg-indigo-500 border-indigo-400 text-white' : 'border-gray-600 bg-gray-800 text-transparent'}`}>
-                                        <i data-lucide="check" className="w-4 h-4"></i>
+                                <div className="flex justify-between items-center">
+                                    <div className="flex items-center gap-3">
+                                        <div className={`w-6 h-6 rounded-lg flex items-center justify-center border transition-colors shrink-0 ${includeCardInCalc ? 'bg-indigo-500 border-indigo-400 text-white' : 'border-gray-600 bg-gray-800 text-transparent'}`}>
+                                            <i data-lucide="check" className="w-4 h-4"></i>
+                                        </div>
+                                        <div>
+                                            <p className="text-indigo-300 text-[10px] font-black uppercase tracking-widest mb-0.5">💳 Fatura dos Cartões ({selectedMonth})</p>
+                                            <div className={`text-2xl font-black tracking-tight ${cardRest <= 0 ? 'text-green-400' : 'text-white'}`}>{formatMoney(cardRest)}</div>
+                                        </div>
                                     </div>
-                                    <div>
-                                        <p className="text-indigo-300 text-[10px] font-black uppercase tracking-widest mb-0.5">💳 Fatura dos Cartões ({selectedMonth})</p>
-                                        <div className={`text-2xl font-black tracking-tight ${cardRest <= 0 ? 'text-green-400' : 'text-white'}`}>{formatMoney(cardRest)}</div>
-                                    </div>
+                                    <span className="text-[9px] font-bold text-indigo-300 bg-indigo-500/20 px-2 py-1 rounded-lg border border-indigo-500/30">
+                                        {includeCardInCalc ? 'Somando' : 'Ignorado'}
+                                    </span>
                                 </div>
-                                <span className="text-[9px] font-bold text-indigo-300 bg-indigo-500/20 px-2 py-1 rounded-lg border border-indigo-500/30">
-                                    {includeCardInCalc ? 'Somando' : 'Ignorado'}
-                                </span>
+
+                                {/* Destaque claro quando houve pagamento parcial nos cartões */}
+                                {myPaidCard > 0 && (
+                                    <div className="mt-2.5 pt-2 border-t border-indigo-500/30 flex flex-wrap items-center justify-between gap-1 text-[10px]">
+                                        <span className="text-indigo-200 font-semibold">
+                                            Total Compras: <b>{formatMoney(cardTotal)}</b>
+                                        </span>
+                                        <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-md font-black">
+                                            ✅ Já Pago (Parcial): -{formatMoney(myPaidCard)}
+                                        </span>
+                                    </div>
+                                )}
                             </div>
 
                             <div className="mt-3 pt-3 border-t border-gray-800">
@@ -609,10 +651,10 @@
                         </div>
                     </div>
 
-                    {monthSummaries.length > 0 && (
+                    {activeMonthSummaries.length > 0 && (
                         <div className="mt-4 w-full">
                             <div className="flex gap-2 overflow-x-auto hide-scroll pb-2 px-5">
-                                {monthSummaries.map(({ month, rest }) => (
+                                {activeMonthSummaries.map(({ month, rest }) => (
                                     <button key={month} onClick={() => setSelectedMonth(month)} className={`flex flex-col items-center justify-center p-2 rounded-2xl shrink-0 border transition-all w-[76px] shadow-sm ${selectedMonth === month ? 'bg-indigo-600 border-indigo-500 text-white transform scale-105' : 'bg-white border-gray-200 text-gray-600'}`}>
                                         <span className={`text-[9px] font-black uppercase mb-1 ${selectedMonth === month ? 'text-indigo-200' : 'text-gray-400'}`}>{month}</span>
                                         <span className={`font-black text-[10px] truncate w-full ${rest <= 0 ? 'text-green-500' : ''}`}>{formatMoney(rest)}</span>
@@ -623,6 +665,37 @@
                     )}
 
                     <div className="px-3 mt-4 space-y-4">
+                        {/* Extrato Detalhado de Pagamentos / Abatimentos já realizados no mês */}
+                        {(memberCardPayments.length > 0 || memberLoanPayments.length > 0) && (
+                            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 space-y-1.5 shadow-sm">
+                                <h3 className="text-[10px] font-black uppercase text-emerald-900 flex items-center justify-between">
+                                    <span className="flex items-center gap-1.5">
+                                        <i data-lucide="check-circle-2" className="w-3.5 h-3.5 text-emerald-600"></i>
+                                        Pagamentos Já Realizados em {selectedMonth}
+                                    </span>
+                                    <span className="text-emerald-700 font-black">-{formatMoney(myPaidCard + myPaidLoan)}</span>
+                                </h3>
+                                {memberCardPayments.map(p => (
+                                    <div key={p.id} className="bg-white/90 px-2.5 py-1.5 rounded-xl border border-emerald-200/80 flex justify-between items-center text-[11px]">
+                                        <div className="flex items-center gap-2">
+                                            <span className="text-[9px] font-black bg-emerald-600 text-white px-1.5 py-0.5 rounded uppercase">💳 Cartão</span>
+                                            <span className="font-bold text-gray-700">Pagamento registrado em {p.date}</span>
+                                        </div>
+                                        <span className="font-black text-emerald-700">-{formatMoney(p.amount)}</span>
+                                    </div>
+                                ))}
+                                {memberLoanPayments.map(p => (
+                                    <div key={p.id} className="bg-white/90 px-2.5 py-1.5 rounded-xl border border-emerald-200/80 flex justify-between items-center text-[11px]">
+                                        <div className="flex items-center gap-2 truncate pr-2">
+                                            <span className="text-[9px] font-black bg-gray-900 text-amber-400 px-1.5 py-0.5 rounded uppercase shrink-0">🏦 Empréstimo</span>
+                                            <span className="font-bold text-gray-700 truncate">{p.loanDesc || `Pago em ${p.date}`}</span>
+                                        </div>
+                                        <span className="font-black text-emerald-700 shrink-0">-{formatMoney(p.amount)}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
                         {memberLoanTxs.length > 0 && (
                             <div className="space-y-1.5">
                                 <h3 className="text-[10px] font-black uppercase text-gray-700 px-1 flex items-center gap-1.5">
@@ -663,8 +736,15 @@
                         )}
 
                         <div className="space-y-1.5">
-                            <h3 className="text-[10px] font-black uppercase text-indigo-700 px-1 flex items-center gap-1.5">
-                                <i data-lucide="credit-card" className="w-3.5 h-3.5 text-indigo-600"></i> Compras nos Cartões ({memberCardTxs.length})
+                            <h3 className="text-[10px] font-black uppercase text-indigo-700 px-1 flex items-center justify-between">
+                                <span className="flex items-center gap-1.5">
+                                    <i data-lucide="credit-card" className="w-3.5 h-3.5 text-indigo-600"></i> Compras nos Cartões ({memberCardTxs.length})
+                                </span>
+                                {myPaidCard > 0 && (
+                                    <span className="text-[9px] text-emerald-700 font-black">
+                                        Restam {formatMoney(cardRest)} de {formatMoney(cardTotal)}
+                                    </span>
+                                )}
                             </h3>
                             {memberCardTxs.length === 0 ? (
                                 <p className="text-center text-gray-400 text-[11px] py-6 bg-white rounded-2xl border border-dashed">Nenhuma compra de cartão registrada neste mês.</p>
@@ -692,6 +772,32 @@
                             })}
                         </div>
                     </div>
+
+                    {/* MODAL DE FATURAS ANTERIORES JÁ ZERADAS (FAMÍLIA) */}
+                    <Modal isOpen={isZeroedModalOpen} onClose={() => setIsZeroedModalOpen(false)} title="Faturas Anteriores Zeradas">
+                        <div className="space-y-2">
+                            <p className="text-[10px] text-gray-500 font-semibold">
+                                Toque em qualquer fatura passada já quitada para rever o detalhamento das suas compras:
+                            </p>
+                            {zeroedMonthSummaries.length === 0 ? (
+                                <p className="text-center text-gray-400 text-xs py-6">Nenhuma fatura anterior zerada.</p>
+                            ) : zeroedMonthSummaries.map(item => (
+                                <div
+                                    key={item.month}
+                                    onClick={() => { setSelectedMonth(item.month); setIsZeroedModalOpen(false); }}
+                                    className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50 cursor-pointer flex justify-between items-center"
+                                >
+                                    <div>
+                                        <span className="font-black text-[13px] text-gray-900">Fatura {item.month}</span>
+                                        <p className="text-[10px] text-emerald-700 font-bold">Total: {formatMoney(item.total)} • Pago: {formatMoney(item.paid)}</p>
+                                    </div>
+                                    <span className="bg-emerald-600 text-white text-[9px] font-black uppercase px-2.5 py-1 rounded-lg">
+                                        Zerada ✓
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+                    </Modal>
                 </div>
             );
         };
@@ -713,6 +819,7 @@
 
             const [isManualModalOpen, setIsManualModalOpen] = useState(false);
             const [isRenegotiateModalOpen, setIsRenegotiateModalOpen] = useState(false);
+            const [isZeroedAdminModalOpen, setIsZeroedAdminModalOpen] = useState(false);
             const [importPreview, setImportPreview] = useState([]);
             const [selectedBank, setSelectedBank] = useState(banks[0]?.name || 'Cartão');
             const [replaceBank, setReplaceBank] = useState(false);
@@ -751,19 +858,72 @@
 
             const getBankColor = (bName) => resolveBankColor(bName, banks);
 
-            const availableMonths = useMemo(() => {
-                const mSet = new Set();
-                (group.transactions || []).forEach(tx => { const m = getTxMonth(tx); if(m) mSet.add(m); });
-                (group.payments || []).forEach(p => { if(p.month) mSet.add(p.month); });
+            // Calcula o status por mês (ativa vs. zerada) e mantém a janela enxuta de 3 meses para trás
+            const { availableMonths, zeroedAdminMonths, selectableInvoiceMonths } = useMemo(() => {
                 const now = new Date();
-                for (let offset = -12; offset <= 12; offset++) {
-                    const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
-                    mSet.add(`${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`);
-                }
-                return ['Todos', ...Array.from(mSet).sort((a,b) => parseMonthStr(a) - parseMonthStr(b))];
-            }, [group.transactions, group.payments]);
+                const curMonthStr = getCurrentMonthStr();
+                const curDateObj = parseMonthStr(curMonthStr);
+                const minWindowDate = new Date(now.getFullYear(), now.getMonth() - 3, 1);
+                const maxWindowDate = new Date(now.getFullYear(), now.getMonth() + 12, 1);
 
-            const selectableInvoiceMonths = useMemo(() => availableMonths.filter(m => m !== 'Todos'), [availableMonths]);
+                const monthStats = {};
+                const ensureMonth = (m) => {
+                    if (!m) return;
+                    if (!monthStats[m]) monthStats[m] = { total: 0, paid: 0, txCount: 0 };
+                };
+
+                for (let offset = -3; offset <= 12; offset++) {
+                    const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+                    ensureMonth(`${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`);
+                }
+
+                (group.transactions || []).forEach(tx => {
+                    const m = getTxMonth(tx);
+                    if (!m) return;
+                    ensureMonth(m);
+                    monthStats[m].total += parseFloat(tx.amount || 0);
+                    monthStats[m].txCount += 1;
+                });
+
+                (group.payments || []).forEach(p => {
+                    if (!p.month) return;
+                    ensureMonth(p.month);
+                    monthStats[p.month].paid += parseFloat(p.amount || 0);
+                });
+
+                const zeroedList = [];
+                const activeList = [];
+
+                Object.keys(monthStats).sort((a, b) => parseMonthStr(a) - parseMonthStr(b)).forEach(m => {
+                    const dObj = parseMonthStr(m);
+                    const st = monthStats[m];
+                    const remaining = st.total - st.paid;
+                    const isPastAndZeroed = dObj < curDateObj && st.txCount > 0 && remaining <= 0.05;
+
+                    if (isPastAndZeroed) {
+                        zeroedList.push({ month: m, total: st.total, paid: st.paid, txCount: st.txCount });
+                        // Se o usuário selecionou manualmente essa fatura zerada para inspecionar, mantém visível no select enquanto vê
+                        if (m === selectedMonth) {
+                            activeList.push(m);
+                        }
+                    } else if (dObj >= minWindowDate || st.txCount > 0) {
+                        activeList.push(m);
+                    }
+                });
+
+                // Lista enxuta para lançar novas faturas: apenas 3 meses para trás até 12 para frente
+                const launchMonths = [];
+                for (let offset = -3; offset <= 12; offset++) {
+                    const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+                    launchMonths.push(`${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`);
+                }
+
+                return {
+                    availableMonths: ['Todos', ...activeList],
+                    zeroedAdminMonths: zeroedList.reverse(),
+                    selectableInvoiceMonths: launchMonths
+                };
+            }, [group.transactions, group.payments, selectedMonth]);
 
             const { cardTxs, loanTxs } = useMemo(() => {
                 const c = []; const l = [];
@@ -1122,7 +1282,6 @@
             });
             (group.payments || []).forEach(p => { if(selectedMonth === 'Todos' || p.month === selectedMonth) { if(totals[p.memberId]) { if(p.type === 'emprestimo') totals[p.memberId].pLoan += parseFloat(p.amount||0); else totals[p.memberId].pCard += parseFloat(p.amount||0); } } });
 
-            // Baixar / Desfazer baixa de um Empréstimo específico por ID
             const handleToggleSingleLoanPaid = async (loanTx) => {
                 const targetM = getTxMonth(loanTx) || (selectedMonth === 'Todos' ? getCurrentMonthStr() : selectedMonth);
                 const mId = loanTx.assignedTo;
@@ -1135,7 +1294,6 @@
                     let removedLegacy = false;
                     const nextPayments = (group.payments || []).filter(p => {
                         if (p.loanId === loanTx.id) return false;
-                        // Se havia um pagamento genérico sem loanId com exatamente o mesmo valor, remove ele também ao reabrir
                         if (!removedLegacy && !p.loanId && p.memberId === mId && p.month === targetM && p.type === 'emprestimo' && Math.abs(parseFloat(p.amount || 0) - amt) < 0.05) {
                             removedLegacy = true;
                             return false;
@@ -1173,7 +1331,6 @@
                     newPayments.push({ id: crypto.randomUUID(), memberId, amount: parseFloat(cRest.toFixed(2)), type: 'cartao', month: targetM, date: todayStr });
                 }
 
-                // Marca individualmente cada empréstimo em aberto desse membro no mês
                 const paidLoanIdsSet = new Set((group.payments || []).filter(p => p.memberId === memberId && p.month === targetM && p.type === 'emprestimo' && p.loanId).map(p => p.loanId));
                 const memberUnpaidLoans = (group.transactions || []).filter(t =>
                     (t.bank === 'Empréstimo' || t.type === 'loan') &&
@@ -1221,7 +1378,6 @@
                 }
             };
 
-            // DETECÇÃO AUTOMÁTICA DE QUEM FAZ PARTE DO CARTÃO E VALORES NA RENEGOCIAÇÃO
             const detectedCardData = useMemo(() => {
                 const refMonth = renegStartMonth || (selectedMonth === 'Todos' ? getCurrentMonthStr() : selectedMonth);
                 const refDateObj = parseMonthStr(refMonth);
@@ -1583,15 +1739,24 @@
                                 <div className="text-sm font-mono font-black">{group.shortCode || 'GERANDO'}</div>
                             </div>
                         </div>
-                        <div className="bg-gray-800 p-2 rounded-xl flex items-center justify-between border border-gray-700">
-                            <div className="flex items-center gap-2">
+                        <div className="bg-gray-800 p-2 rounded-xl flex items-center justify-between gap-1.5 border border-gray-700">
+                            <div className="flex items-center gap-1.5">
                                 <span className="text-xs font-bold text-gray-300 ml-1">Fatura:</span>
-                                <select value={selectedMonth} onChange={e => setSelectedMonth(e.target.value)} className="bg-gray-900 text-white font-bold rounded-lg px-3 py-1 text-[13px] border border-gray-700 outline-none">
+                                <select value={selectedMonth} onChange={e => setSelectedMonth(e.target.value)} className="bg-gray-900 text-white font-bold rounded-lg px-2.5 py-1 text-[13px] border border-gray-700 outline-none">
                                     {availableMonths.map(m => <option key={m} value={m}>{m}</option>)}
                                 </select>
+                                {zeroedAdminMonths.length > 0 && (
+                                    <button
+                                        onClick={() => setIsZeroedAdminModalOpen(true)}
+                                        className="bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 px-2 py-1.5 rounded-lg text-[9px] font-black uppercase flex items-center gap-1 shrink-0"
+                                        title="Ver faturas passadas já zeradas"
+                                    >
+                                        <i data-lucide="archive" className="w-3 h-3"></i> Zeradas ({zeroedAdminMonths.length})
+                                    </button>
+                                )}
                             </div>
                             {selectedMonth !== 'Todos' && (
-                                <button onClick={toggleInvoiceStatus} className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 text-[10px] font-bold uppercase transition-colors shadow-sm ${isClosed ? 'bg-red-500/20 text-red-400 border border-red-500/30' : 'bg-green-500/20 text-green-400 border border-green-500/30'}`}>
+                                <button onClick={toggleInvoiceStatus} className={`px-2.5 py-1.5 rounded-lg flex items-center gap-1 text-[10px] font-bold uppercase transition-colors shadow-sm shrink-0 ${isClosed ? 'bg-red-500/20 text-red-400 border border-red-500/30' : 'bg-green-500/20 text-green-400 border border-green-500/30'}`}>
                                     <i data-lucide={isClosed ? 'lock' : 'unlock'} className="w-3.5 h-3.5"></i> {isClosed ? 'Fechada' : 'Aberta'}
                                 </button>
                             )}
@@ -1841,7 +2006,6 @@
                                     const tRest = cRest + lRest;
                                     const mPayments = (group.payments || []).filter(p => p.memberId === m.id && (selectedMonth === 'Todos' || p.month === selectedMonth));
 
-                                    // Lista individual de empréstimos do familiar neste mês para baixa separada
                                     const memberLoansInMonth = loanTxs.filter(l => l.assignedTo === m.id);
                                     const paidLoanIds = new Set(mPayments.filter(p => p.type === 'emprestimo' && p.loanId).map(p => p.loanId));
                                     let genericPool = mPayments.filter(p => p.type === 'emprestimo' && !p.loanId).reduce((a, c) => a + parseFloat(c.amount || 0), 0);
@@ -1873,14 +2037,23 @@
                                                 <div className="bg-indigo-50/70 p-2 rounded-xl border border-indigo-100">
                                                     <p className="text-[9px] text-indigo-700 font-bold uppercase mb-0.5">💳 Cartões</p>
                                                     <p className="text-[12px] font-black text-indigo-900">{formatMoney(cRest)}</p>
+                                                    {mTot.pCard > 0 && (
+                                                        <p className="text-[8px] font-bold text-emerald-700 mt-0.5">
+                                                            Bruto {formatMoney(mTot.card)} (-{formatMoney(mTot.pCard)})
+                                                        </p>
+                                                    )}
                                                 </div>
                                                 <div className="bg-gray-50 p-2 rounded-xl border border-gray-200">
                                                     <p className="text-[9px] text-gray-600 font-bold uppercase mb-0.5">🏦 Empréstimos</p>
                                                     <p className="text-[12px] font-black text-gray-800">{formatMoney(lRest)}</p>
+                                                    {mTot.pLoan > 0 && (
+                                                        <p className="text-[8px] font-bold text-emerald-700 mt-0.5">
+                                                            Bruto {formatMoney(mTot.loan)} (-{formatMoney(mTot.pLoan)})
+                                                        </p>
+                                                    )}
                                                 </div>
                                             </div>
 
-                                            {/* Lista de Empréstimos Individuais para Baixar por Empréstimo */}
                                             {memberLoansWithStatus.length > 0 && (
                                                 <div className="bg-gray-50 p-2 rounded-xl border border-gray-200 space-y-1.5">
                                                     <p className="text-[9px] font-black uppercase text-gray-600 flex items-center justify-between">
@@ -2038,6 +2211,34 @@
                             </div>
                         )}
                     </div>
+
+                    {/* MODAL DE FATURAS ANTERIORES ZERADAS (ADMIN) */}
+                    <Modal isOpen={isZeroedAdminModalOpen} onClose={() => setIsZeroedAdminModalOpen(false)} title="Faturas Passadas Já Zeradas">
+                        <div className="space-y-2">
+                            <p className="text-[10px] text-gray-500 font-semibold">
+                                Faturas anteriores totalmente quitadas ficam ocultas do seletor principal para evitar cliques errados. Toque abaixo se precisar reabrir ou conferir alguma:
+                            </p>
+                            {zeroedAdminMonths.length === 0 ? (
+                                <p className="text-center text-gray-400 text-xs py-6">Nenhuma fatura anterior zerada.</p>
+                            ) : zeroedAdminMonths.map(item => (
+                                <div
+                                    key={item.month}
+                                    onClick={() => { setSelectedMonth(item.month); setIsZeroedAdminModalOpen(false); }}
+                                    className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50 cursor-pointer flex justify-between items-center"
+                                >
+                                    <div>
+                                        <span className="font-black text-[13px] text-gray-900">Fatura {item.month}</span>
+                                        <p className="text-[10px] text-emerald-700 font-bold">
+                                            {item.txCount} lançamentos • Total: {formatMoney(item.total)} • Pago: {formatMoney(item.paid)}
+                                        </p>
+                                    </div>
+                                    <span className="bg-emerald-600 text-white text-[9px] font-black uppercase px-2.5 py-1 rounded-lg">
+                                        Abrir ✓
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+                    </Modal>
 
                     {/* MODAL COLAR TEXTO DA FATURA */}
                     <Modal isOpen={isPasteModalOpen} onClose={() => setIsPasteModalOpen(false)} title="Colar Texto da Fatura">
@@ -2605,7 +2806,7 @@
                         )}
                     </Modal>
 
-                    {/* MODAL DE PAGAMENTO (PERMITE ESCOLHER QUAL EMPRÉSTIMO QUITAR) */}
+                    {/* MODAL DE PAGAMENTO */}
                     <Modal isOpen={paymentModal.open} onClose={()=>setPaymentModal({open:false, memberId:null, type:'cartao', amount:'', loanId: null})} title="Receber Pagamento">
                         {paymentModal.memberId && (() => {
                             const mTot = totals[paymentModal.memberId] || { card: 0, loan: 0, pCard: 0, pLoan: 0 };
