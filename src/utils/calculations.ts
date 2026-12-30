@@ -92,6 +92,20 @@ export const buildImportPreview = (
       if (cur < tot) {
         const [tM, tY] = targetMonth.split('/');
         for (let i = 1; i <= tot - cur; i++) {
+          const nextNum = cur + i;
+          // Se a parcela seguinte já foi antecipada nesta mesma fatura, não projeta para meses futuros
+          const alreadyInSameInvoice = rawTxs.some((other) => {
+            if (other === tx || other.isPayment) return false;
+            const oMatch = other.description.match(/(\d+)\/(\d+)/);
+            if (!oMatch) return false;
+            return (
+              parseInt(oMatch[1], 10) === nextNum &&
+              parseInt(oMatch[2], 10) === tot &&
+              extractCoreStore(other.description) === coreTx
+            );
+          });
+          if (alreadyInSameInvoice) continue;
+
           let newM = parseInt(tM, 10) + i;
           let newY = parseInt(tY, 10);
           while (newM > 12) {
@@ -103,7 +117,7 @@ export const buildImportPreview = (
             date: tx.date,
             description: tx.description.replace(
               instMatch[0],
-              `${String(cur + i).padStart(2, '0')}/${String(tot).padStart(2, '0')}`
+              `${String(nextNum).padStart(2, '0')}/${String(tot).padStart(2, '0')}`
             ),
             amount: tx.amount,
             bank: bankForPreview,

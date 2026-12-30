@@ -27,6 +27,7 @@ import {
 import {
   parseCSV,
   parseInvoiceLines,
+  parsePDFWithAI,
   readPDFContent,
 } from '../../utils/invoiceParser';
 import {
@@ -41,7 +42,7 @@ import { ConfigTab } from './ConfigTab';
 import { ZeroedMonthsModal } from './ZeroedMonthsModal';
 import { PasteInvoiceModal } from './PasteInvoiceModal';
 import { ManualTransactionModal } from './ManualTransactionModal';
-import { ImportModal } from './ImportModal';
+import { ImportModal, ImportModalMeta } from './ImportModal';
 import { EditTransactionModal } from './EditTransactionModal';
 import { PaymentModal } from './PaymentModal';
 import { RenegotiateModal } from './RenegotiateModal';
@@ -91,6 +92,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   );
   const [importFilter, setImportFilter] = useState<ImportFilterType>('all');
   const [isParsingFile, setIsParsingFile] = useState(false);
+  const [useAIImport, setUseAIImport] = useState(false);
+  const [lastUploadedPDF, setLastUploadedPDF] = useState<File | null>(null);
+  const [isReanalyzingAI, setIsReanalyzingAI] = useState(false);
+  const [importMeta, setImportMeta] = useState<ImportModalMeta>({
+    source: 'local',
+    officialInvoiceTotal: null,
+    officialExpensesTotal: null,
+    detectedInvoiceMonth: null,
+  });
 
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [isRenegotiateModalOpen, setIsRenegotiateModalOpen] = useState(false);
@@ -304,33 +314,72 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     try {
       let txs = [];
       let bankToUse = selectedBank;
+      let detectedMonth: string | null = null;
+      let officialInvoiceTotal: number | null = null;
+      let officialExpensesTotal: number | null = null;
+      let source: 'local' | 'ai' = 'local';
 
       if (file.name.toLowerCase().endsWith('.pdf')) {
-        const pdfResult = await readPDFContent(file, banks);
+        setLastUploadedPDF(file);
+        let pdfResult;
+
+        if (useAIImport) {
+          try {
+            pdfResult = await parsePDFWithAI(file, banks);
+            source = 'ai';
+          } catch (aiErr) {
+            const msg =
+              aiErr instanceof Error
+                ? aiErr.message
+                : 'IA indisponível no momento.';
+            onNotify(`${msg} Usando leitura rápida local.`, 'info');
+            pdfResult = await readPDFContent(file, banks);
+            source = 'local';
+          }
+        } else {
+          pdfResult = await readPDFContent(file, banks);
+          source = 'local';
+        }
+
         txs = pdfResult.transactions || [];
         if (pdfResult.detectedBank) {
           bankToUse = pdfResult.detectedBank;
           setSelectedBank(pdfResult.detectedBank);
         }
+        detectedMonth = pdfResult.detectedInvoiceMonth || null;
+        officialInvoiceTotal = pdfResult.officialInvoiceTotal ?? null;
+        officialExpensesTotal = pdfResult.officialExpensesTotal ?? null;
       } else if (file.name.toLowerCase().endsWith('.csv')) {
+        setLastUploadedPDF(null);
         txs = parseCSV(await file.text());
       }
 
       const targetMonth =
-        selectedMonth === 'Todos' ? getCurrentMonthStr() : selectedMonth;
+        detectedMonth ||
+        (selectedMonth === 'Todos' ? getCurrentMonthStr() : selectedMonth);
       setImportTargetMonth(targetMonth);
       setImportFilter('all');
+      setImportMeta({
+        source,
+        officialInvoiceTotal,
+        officialExpensesTotal,
+        detectedInvoiceMonth: detectedMonth,
+      });
       const marked = buildImportPreview(group, txs, targetMonth, bankToUse);
       setImportPreview(marked);
       setIsImportModalOpen(true);
 
       if (txs.length === 0) {
         onNotify(
-          'Nenhuma compra detectada no arquivo. Tente copiar e colar o texto.',
+          'Nenhuma compra detectada no arquivo. Tente "Reanalisar com IA" ou "Colar".',
           'info'
         );
       } else {
-        onNotify(`${txs.length} lançamentos lidos de ${bankToUse}!`);
+        onNotify(
+          `${txs.length} lançamentos lidos de ${bankToUse} (${
+            source === 'ai' ? 'via IA' : 'leitura rápida'
+          })!`
+        );
       }
     } catch {
       onNotify(
@@ -340,6 +389,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setIsParsingFile(false);
       e.target.value = '';
+    }
+  };
+
+  const handleReanalyzeWithAI = async () => {
+    if (!lastUploadedPDF) return;
+    setIsReanalyzingAI(true);
+    try {
+      const pdfResult = await parsePDFWithAI(lastUploadedPDF, banks);
+      const bankToUse = pdfResult.detectedBank || selectedBank;
+      if (pdfResult.detectedBank) setSelectedBank(pdfResult.detectedBank);
+      const targetMonth =
+        pdfResult.detectedInvoiceMonth || importTargetMonth;
+      setImportTargetMonth(targetMonth);
+      setImportFilter('all');
+      setImportMeta({
+        source: 'ai',
+        officialInvoiceTotal: pdfResult.officialInvoiceTotal ?? null,
+        officialExpensesTotal: pdfResult.officialExpensesTotal ?? null,
+        detectedInvoiceMonth: pdfResult.detectedInvoiceMonth || null,
+      });
+      const marked = buildImportPreview(
+        group,
+        pdfResult.transactions || [],
+        targetMonth,
+        bankToUse
+      );
+      setImportPreview(marked);
+      onNotify(
+        `IA analisou ${pdfResult.transactions.length} lançamentos de ${bankToUse}!`
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível concluir a leitura com IA.';
+      onNotify(msg, 'error');
+    } finally {
+      setIsReanalyzingAI(false);
     }
   };
 
@@ -361,9 +448,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     e.preventDefault();
     if (!pasteRawText.trim()) return;
     const lines = pasteRawText.split('\n');
-    const txs = parseInvoiceLines(lines);
+    const txs = parseInvoiceLines(lines, selectedBank);
     const targetMonth =
       selectedMonth === 'Todos' ? getCurrentMonthStr() : selectedMonth;
+    setLastUploadedPDF(null);
+    setImportMeta({
+      source: 'local',
+      officialInvoiceTotal: null,
+      officialExpensesTotal: null,
+      detectedInvoiceMonth: null,
+    });
     setImportTargetMonth(targetMonth);
     setImportFilter('all');
     setImportPreview(buildImportPreview(group, txs, targetMonth, selectedBank));
@@ -1008,6 +1102,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
             isParsingFile={isParsingFile}
+            useAIImport={useAIImport}
+            setUseAIImport={setUseAIImport}
             isBulkMode={isBulkMode}
             setIsBulkMode={setIsBulkMode}
             bulkSelection={bulkSelection}
@@ -1150,6 +1246,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         getBankColor={getBankColor}
         onChangeTargetMonth={handleChangeImportTargetMonth}
         onConfirmImport={confirmImport}
+        importMeta={importMeta}
+        canReanalyzeWithAI={!!lastUploadedPDF}
+        isReanalyzingAI={isReanalyzingAI}
+        onReanalyzeWithAI={handleReanalyzeWithAI}
       />
 
       <EditTransactionModal

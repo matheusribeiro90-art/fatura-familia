@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { Sparkles, CheckCircle2, AlertTriangle, Loader2, Zap } from 'lucide-react';
 import {
   ImportFilterType,
   ImportPreviewItem,
@@ -6,6 +7,13 @@ import {
 } from '../../types';
 import { formatMoney } from '../../utils/formatters';
 import { Modal } from '../Modal';
+
+export interface ImportModalMeta {
+  source: 'local' | 'ai';
+  officialInvoiceTotal: number | null;
+  officialExpensesTotal: number | null;
+  detectedInvoiceMonth: string | null;
+}
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -23,6 +31,10 @@ interface ImportModalProps {
   getBankColor: (bankName?: string) => string;
   onChangeTargetMonth: (month: string) => void;
   onConfirmImport: () => void;
+  importMeta?: ImportModalMeta;
+  canReanalyzeWithAI?: boolean;
+  isReanalyzingAI?: boolean;
+  onReanalyzeWithAI?: () => void;
 }
 
 export const ImportModal: React.FC<ImportModalProps> = ({
@@ -41,11 +53,23 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   getBankColor,
   onChangeTargetMonth,
   onConfirmImport,
+  importMeta,
+  canReanalyzeWithAI,
+  isReanalyzingAI,
+  onReanalyzeWithAI,
 }) => {
   const totalImportGrossPDF = useMemo(
     () =>
       importPreview
         .filter((t) => !t.isPayment)
+        .reduce((acc, t) => acc + parseFloat(String(t.amount || 0)), 0),
+    [importPreview]
+  );
+
+  const totalImportPositiveExpenses = useMemo(
+    () =>
+      importPreview
+        .filter((t) => !t.isPayment && parseFloat(String(t.amount || 0)) > 0)
         .reduce((acc, t) => acc + parseFloat(String(t.amount || 0)), 0),
     [importPreview]
   );
@@ -66,6 +90,26 @@ export const ImportModal: React.FC<ImportModalProps> = ({
     [importPreview]
   );
 
+  const referenceOfficialTotal =
+    importMeta?.officialExpensesTotal ?? importMeta?.officialInvoiceTotal ?? null;
+
+  const matchesOfficialTotal = useMemo(() => {
+    if (referenceOfficialTotal === null) return null;
+    const diffNet = Math.abs(totalImportGrossPDF - referenceOfficialTotal);
+    const diffPos = Math.abs(totalImportPositiveExpenses - referenceOfficialTotal);
+    return diffNet <= 0.05 || diffPos <= 0.05;
+  }, [referenceOfficialTotal, totalImportGrossPDF, totalImportPositiveExpenses]);
+
+  const monthOptions = useMemo(() => {
+    if (
+      importTargetMonth &&
+      !selectableInvoiceMonths.includes(importTargetMonth)
+    ) {
+      return [importTargetMonth, ...selectableInvoiceMonths];
+    }
+    return selectableInvoiceMonths;
+  }, [importTargetMonth, selectableInvoiceMonths]);
+
   const filteredImportPreview = useMemo(() => {
     if (importFilter === 'new') return importPreview.filter((t) => t.selected);
     if (importFilter === 'dup') return importPreview.filter((t) => t.isDup);
@@ -81,16 +125,58 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       title={`Conferir Fatura (${selectedBank})`}
     >
       <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2 bg-gray-50 border border-gray-200 px-2.5 py-1.5 rounded-xl">
+          <div className="flex items-center gap-1.5 text-[10px] font-black uppercase">
+            {importMeta?.source === 'ai' ? (
+              <span className="text-purple-700 flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5" /> Lido com IA
+              </span>
+            ) : (
+              <span className="text-indigo-700 flex items-center gap-1">
+                <Zap className="w-3.5 h-3.5" /> Leitura Rápida
+              </span>
+            )}
+          </div>
+          {canReanalyzeWithAI && onReanalyzeWithAI && (
+            <button
+              type="button"
+              disabled={isReanalyzingAI}
+              onClick={onReanalyzeWithAI}
+              className="bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white px-2.5 py-1 rounded-lg text-[9px] font-black uppercase flex items-center gap-1 shadow-sm transition-colors"
+            >
+              {isReanalyzingAI ? (
+                <>
+                  <Loader2 className="w-3 h-3 animate-spin" /> Analisando...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3 h-3" />{' '}
+                  {importMeta?.source === 'ai'
+                    ? 'Reler com IA'
+                    : 'Reanalisar com IA'}
+                </>
+              )}
+            </button>
+          )}
+        </div>
+
         <div className="bg-indigo-50 border border-indigo-200 p-2 rounded-xl flex items-center justify-between">
-          <span className="text-[10px] font-black text-indigo-900 uppercase">
-            Lançar em qual Fatura?
-          </span>
+          <div>
+            <span className="text-[10px] font-black text-indigo-900 uppercase block">
+              Lançar em qual Fatura?
+            </span>
+            {importMeta?.detectedInvoiceMonth && (
+              <span className="text-[8px] font-bold text-indigo-600 block">
+                Vencimento detectado no PDF: {importMeta.detectedInvoiceMonth}
+              </span>
+            )}
+          </div>
           <select
             value={importTargetMonth}
             onChange={(e) => onChangeTargetMonth(e.target.value)}
             className="bg-white text-indigo-900 font-black text-[12px] px-3 py-1 rounded-lg border border-indigo-300 outline-none"
           >
-            {selectableInvoiceMonths.map((m) => (
+            {monthOptions.map((m) => (
               <option key={m} value={m}>
                 {m}
               </option>
@@ -101,7 +187,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         <div className="grid grid-cols-2 gap-2">
           <div className="bg-gray-900 text-white p-2.5 rounded-xl shadow-md">
             <span className="text-[8px] uppercase font-bold text-amber-400 block">
-              📄 Total Bruto da Fatura (PDF)
+              📄 Total Lido da Fatura
             </span>
             <span className="text-[15px] font-black block mt-0.5">
               {formatMoney(totalImportGrossPDF)}
@@ -123,6 +209,44 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             </span>
           </div>
         </div>
+
+        {referenceOfficialTotal !== null && (
+          <div
+            className={`px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 text-[10px] ${
+              matchesOfficialTotal
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              {matchesOfficialTotal ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              )}
+              <div className="truncate">
+                <p className="font-black uppercase text-[9px]">
+                  {matchesOfficialTotal
+                    ? 'Prova Real: Bateu 100% com o PDF'
+                    : 'Prova Real: Confira a diferença'}
+                </p>
+                <p className="text-[9px] opacity-80 truncate">
+                  {importMeta?.officialExpensesTotal
+                    ? `Despesas do mês no PDF: ${formatMoney(importMeta.officialExpensesTotal)}`
+                    : `Total a pagar no PDF: ${formatMoney(referenceOfficialTotal)}`}
+                  {importMeta?.officialInvoiceTotal &&
+                  importMeta?.officialExpensesTotal &&
+                  Math.abs(
+                    importMeta.officialInvoiceTotal -
+                      importMeta.officialExpensesTotal
+                  ) > 0.05
+                    ? ` • Fatura a pagar: ${formatMoney(importMeta.officialInvoiceTotal)}`
+                    : ''}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
 
         {totalImportAlreadyLaunched > 0.01 && (
           <div className="bg-red-50 border border-red-200 px-2.5 py-1.5 rounded-xl flex justify-between items-center text-[10px]">

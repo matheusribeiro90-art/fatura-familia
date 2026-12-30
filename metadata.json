@@ -1,5 +1,6 @@
 {
   "name": "Fatura Família - Master",
   "description": "Gestão e divisão de faturas de cartão de crédito em família com importação de PDF e CSV.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
