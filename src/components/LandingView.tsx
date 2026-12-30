@@ -1,6 +1,7 @@
 import React from 'react';
-import { Wallet, Shield, Users, Loader2, ArrowLeft } from 'lucide-react';
+import { Shield, Users, Loader2, ArrowLeft } from 'lucide-react';
 import { GroupData } from '../types';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface LandingViewProps {
   email: string;
@@ -32,9 +33,12 @@ export const LandingView: React.FC<LandingViewProps> = ({
   return (
     <div className="max-w-sm mx-auto space-y-3.5 py-6 fade-in">
       <div className="text-center mb-3">
-        <div className="w-11 h-11 bg-indigo-600 text-white rounded-2xl flex items-center justify-center mx-auto mb-2 shadow-md shadow-indigo-600/20">
-          <Wallet className="w-5 h-5" />
-        </div>
+        <img
+          src="/pwa-192x192.png"
+          alt="Fatura Família"
+          referrerPolicy="no-referrer"
+          className="w-16 h-16 rounded-2xl mx-auto mb-2.5 shadow-lg shadow-indigo-900/20 object-cover"
+        />
         <h1 className="text-xl font-black text-slate-900 tracking-tight">
           Fatura Família
         </h1>
@@ -114,6 +118,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
           </button>
         </form>
       </div>
+
+      <PWAInstallButton />
     </div>
   );
 };

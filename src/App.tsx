@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Wallet } from 'lucide-react';
 import {
   auth,
   getGroupDocRef,
@@ -24,6 +23,8 @@ import { LandingView, SelectMemberView } from './components/LandingView';
 import { MemberDashboard } from './components/MemberDashboard';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { ToastContainer } from './components/Toast';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 export const App: React.FC = () => {
   const [isReady, setIsReady] = useState(false);
@@ -147,25 +148,31 @@ export const App: React.FC = () => {
       <div className="min-h-screen bg-slate-50 font-sans w-full overflow-x-hidden">
         {view !== 'landing' && view !== 'select_member' && (
           <nav className="bg-white border-b sticky top-0 z-40 h-12 flex items-center px-4 justify-between shadow-sm">
-            <div className="font-black text-xs text-indigo-950 flex items-center gap-1.5">
-              <div className="bg-indigo-600 text-white p-1 rounded">
-                <Wallet className="w-3.5 h-3.5" />
-              </div>
+            <div className="font-black text-xs text-indigo-950 flex items-center gap-2">
+              <img
+                src="/pwa-192x192.png"
+                alt="FaturaFamília"
+                referrerPolicy="no-referrer"
+                className="w-6 h-6 rounded-md shadow-sm object-cover"
+              />
               FaturaFamília
             </div>
-            {view === 'admin' && (
-              <button
-                type="button"
-                onClick={async () => {
-                  await signOut(auth);
-                  setCurrentGroup(null);
-                  setView('landing');
-                }}
-                className="text-[10px] font-bold text-red-500 bg-red-50 hover:bg-red-100 px-2.5 py-1 rounded transition-colors"
-              >
-                Sair
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              <PWAInstallButton compact />
+              {view === 'admin' && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await signOut(auth);
+                    setCurrentGroup(null);
+                    setView('landing');
+                  }}
+                  className="text-[10px] font-bold text-red-500 bg-red-50 hover:bg-red-100 px-2.5 py-1 rounded transition-colors"
+                >
+                  Sair
+                </button>
+              )}
+            </div>
           </nav>
         )}
 
@@ -213,6 +220,7 @@ export const App: React.FC = () => {
             />
           )}
         </main>
+        <OfflineIndicator />
         <ToastContainer toasts={toasts} />
       </div>
     </ErrorBoundary>

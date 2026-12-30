@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4338ca"/>
+      <stop offset="100%" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <linearGradient id="mint" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6ee7b7"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Roof & House -->
+  <path d="M256 122 L372 214 C380 220 375 234 364 234 L348 234 L348 258 L164 258 L164 234 L148 234 C137 234 132 220 140 214 Z" fill="#ffffff"/>
+  <rect x="242" y="188" width="12" height="12" rx="2" fill="#312e81"/>
+  <rect x="258" y="188" width="12" height="12" rx="2" fill="#312e81"/>
+  <rect x="242" y="204" width="12" height="12" rx="2" fill="#312e81"/>
+  <rect x="258" y="204" width="12" height="12" rx="2" fill="#312e81"/>
+  <!-- Credit Card Base -->
+  <rect x="132" y="246" width="212" height="134" rx="22" fill="#eef2ff"/>
+  <rect x="132" y="274" width="144" height="22" fill="#312e81"/>
+  <!-- Mint Wallet Front -->
+  <rect x="244" y="244" width="136" height="138" rx="24" fill="url(#mint)"/>
+  <rect x="316" y="294" width="76" height="40" rx="14" fill="#34d399" stroke="#1e1b4b" stroke-width="10"/>
+  <circle cx="348" cy="314" r="9" fill="#ffffff"/>
+</svg>
